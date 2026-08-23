@@ -7,13 +7,27 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const TITLE = "WHSBTAIND";
+const DESCRIPTION =
+  "where has sami been to already in north dallas — a terminal for logging coffee shops and restaurants";
+
 export const metadata: Metadata = {
-  title: "WHSBTAIND",
-  description:
-    "where has sami been to already in north dallas — a terminal for logging coffee shops and restaurants",
-  icons: {
-    // an emoji favicon, so there is no next.js logo and no logo of my own
-    icon: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>",
+  // absolute urls for og:image, which imessage and every other scraper require
+  metadataBase: new URL("https://whsbtaind.vercel.app"),
+  title: TITLE,
+  description: DESCRIPTION,
+  applicationName: TITLE,
+  openGraph: {
+    type: "website",
+    siteName: TITLE,
+    title: TITLE,
+    description: DESCRIPTION,
+    url: "/",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: TITLE,
+    description: DESCRIPTION,
   },
 };
 
