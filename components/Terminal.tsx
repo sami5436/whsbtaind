@@ -83,7 +83,7 @@ export default function Terminal() {
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });
-  }, [lines, busy]);
+  }, [lines, busy, mapPlaces]);
 
   // the cookie is httpOnly, so only the server can say whether we are unlocked
   useEffect(() => {
@@ -408,7 +408,10 @@ export default function Terminal() {
   return (
     <main
       className="flex h-full flex-col px-4 pt-5 sm:px-6"
-      onClick={() => inputRef.current?.focus()}
+      onClick={(event) => {
+        if ((event.target as HTMLElement).closest("[data-map]")) return;
+        inputRef.current?.focus();
+      }}
     >
       <header className="shrink-0 pb-4">
         <div className="flex items-baseline justify-between gap-3">
