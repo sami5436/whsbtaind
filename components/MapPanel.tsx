@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect } from "react";
 import { MapContainer, Marker, Popup, TileLayer, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -26,10 +26,10 @@ function pin(kind: Place["kind"]) {
 }
 
 /** Frames every pin, so the map lands on the places rather than on Texas. */
-function FitBounds({ places }: { places: Place[] }) {
+function MapBehaviour({ places }: { places: Place[] }) {
   const map = useMap();
 
-  useMemo(() => {
+  useEffect(() => {
     const points = places
       .filter((p) => p.lat !== null && p.lon !== null)
       .map((p) => [p.lat as number, p.lon as number] as [number, number]);
@@ -41,6 +41,18 @@ function FitBounds({ places }: { places: Place[] }) {
     }
     map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 15 });
   }, [map, places]);
+
+  /*
+   * The shell resizes every time the mobile keyboard opens or closes, and
+   * leaflet paints grey bands over the new area until it is told the container
+   * changed. Only the size is refreshed — re-fitting here would throw away
+   * whatever the reader had panned to.
+   */
+  useEffect(() => {
+    const observer = new ResizeObserver(() => map.invalidateSize());
+    observer.observe(map.getContainer());
+    return () => observer.disconnect();
+  }, [map]);
 
   return null;
 }
@@ -69,7 +81,7 @@ export default function MapPanel({
     // stays usable with the map open
     <div
       data-map
-      className="flex shrink-0 flex-col border-t border-neutral-200 pt-3"
+      className="flex h-[45%] max-h-[420px] min-h-[150px] shrink-0 flex-col border-t border-neutral-200 pt-3"
     >
       <div className="flex items-baseline justify-between gap-3 pb-2">
         <span>
@@ -84,13 +96,13 @@ export default function MapPanel({
         <button
           type="button"
           onClick={onClose}
-          className="shrink-0 text-neutral-400 underline underline-offset-4"
+          className="-mr-2 shrink-0 px-2 py-1 text-neutral-400 underline underline-offset-4"
         >
           close
         </button>
       </div>
 
-      <div className="h-[38vh] max-h-[360px] min-h-[200px] overflow-hidden border border-neutral-200">
+      <div className="min-h-0 flex-1 overflow-hidden border border-neutral-200">
         {pinned.length === 0 ? (
           <p className="p-4 text-neutral-400">nothing has coordinates yet</p>
         ) : (
@@ -104,7 +116,7 @@ export default function MapPanel({
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
               url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
             />
-            <FitBounds places={pinned} />
+            <MapBehaviour places={pinned} />
 
             {pinned.map((place) => (
               <Marker

@@ -9,14 +9,52 @@ html {
   color-scheme: light;
   background: #ffffff;
   -webkit-text-size-adjust: 100%;
+  height: 100%;
 }
 
 body {
+  height: 100%;
+  /* the shell owns the only scroll container; nothing behind it should move */
+  overflow: hidden;
+  overscroll-behavior: none;
   background: #ffffff;
   color: #111111;
   font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 14px;
-  line-height: 1.65;
+  /* under 16px, ios zooms the whole page the moment the input takes focus */
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (min-width: 640px) {
+  body {
+    font-size: 14px;
+    line-height: 1.65;
+  }
+}
+
+/*
+ * Fixed rather than 100% tall: on ios the keyboard shrinks the visual viewport
+ * without touching the layout viewport, so a percentage-height app hides its
+ * own input behind the keyboard. --app-height is kept in sync with
+ * visualViewport in Terminal.tsx; 100dvh is the fallback before that runs.
+ */
+.shell {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: var(--app-height, 100dvh);
+  display: flex;
+  flex-direction: column;
+  padding-top: max(1.25rem, env(safe-area-inset-top));
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
+}
+
+@media (min-width: 640px) {
+  .shell {
+    padding-left: max(1.5rem, env(safe-area-inset-left));
+    padding-right: max(1.5rem, env(safe-area-inset-right));
+  }
 }
 
 /* the caret and the input should feel like one thing */
