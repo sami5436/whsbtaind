@@ -1,15 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { FIELDS, type Field } from "@/lib/fields";
+import { renderList, renderPlace } from "@/lib/render";
+import { fromCode, toCode, type Kind, type Place } from "@/lib/types";
+import { fmtRating } from "@/lib/format";
 
-export type Tone = "user" | "out" | "dim" | "ok" | "err";
+export type Tone = "user" | "out" | "dim" | "err";
 export type Line = { id: number; text: string; tone: Tone };
 
 const TONE_CLASS: Record<Tone, string> = {
   user: "text-neutral-900",
   out: "text-neutral-900",
   dim: "text-neutral-400",
-  ok: "text-neutral-900",
   err: "text-neutral-900 underline decoration-neutral-300 underline-offset-4",
 };
 
@@ -19,6 +22,29 @@ const BANNER = [
   "type /help",
 ];
 
+const HELP = [
+  "",
+  "  /add coffee        log a coffee shop, one question at a time",
+  "  /add food          log a restaurant",
+  "  /view              everything, newest first",
+  "  /view coffee       coffee only",
+  "  /view food         food only",
+  "  /remove <id>       delete an entry, e.g. /remove 3",
+  "  /stats             counts and averages",
+  "  /clear             wipe the screen",
+  "  /help              this",
+  "",
+  "  during /add: enter skips an optional question, /cancel bails",
+  "",
+];
+
+type Flow = {
+  kind: Kind;
+  fields: Field[];
+  index: number;
+  answers: Record<string, string>;
+};
+
 let nextId = 0;
 
 export default function Terminal() {
@@ -27,6 +53,7 @@ export default function Terminal() {
   );
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
+  const [flow, setFlow] = useState<Flow | null>(null);
   const [history, setHistory] = useState<string[]>([]);
   const [historyAt, setHistoryAt] = useState<number | null>(null);
 
@@ -48,35 +75,173 @@ export default function Terminal() {
     bottomRef.current?.scrollIntoView({ block: "end" });
   }, [lines, busy]);
 
+  const fetchPlaces = useCallback(async (kind?: Kind): Promise<Place[]> => {
+    const query = kind ? `?kind=${kind}` : "";
+    const response = await fetch(`/api/places${query}`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error ?? "could not read the log");
+    return data.places as Place[];
+  }, []);
+
+  const saveFlow = useCallback(
+    async (kind: Kind, answers: Record<string, string>) => {
+      const response = await fetch("/api/places", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind, ...answers }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        print(`  ${data.error ?? "could not save that"}`, "err");
+        return;
+      }
+
+      const place = data.place as Place;
+      printAll(["", `  ✓ logged #${toCode(place.id)}`, ...renderPlace(place).map((l) => `  ${l}`), ""]);
+    },
+    [print, printAll],
+  );
+
+  // one question at a time; the answer is echoed by the submit handler
+  const advance = useCallback(
+    async (current: Flow, raw: string) => {
+      const field = current.fields[current.index];
+      const answer = raw.trim();
+
+      if (answer === "/cancel") {
+        setFlow(null);
+        print("  cancelled", "dim");
+        return;
+      }
+
+      if (!answer && field.required) {
+        print(`  ${field.key} is required (or /cancel)`, "err");
+        return;
+      }
+
+      if (answer && field.validate) {
+        const problem = field.validate(answer);
+        if (problem) {
+          print(`  ${problem}`, "err");
+          return;
+        }
+      }
+
+      const answers = {
+        ...current.answers,
+        [field.key]: field.clean ? field.clean(answer) : answer,
+      };
+      const index = current.index + 1;
+
+      if (index < current.fields.length) {
+        setFlow({ ...current, index, answers });
+        return;
+      }
+
+      setFlow(null);
+      await saveFlow(current.kind, answers);
+    },
+    [print, saveFlow],
+  );
+
   const runCommand = useCallback(
     async (raw: string) => {
       const input = raw.trim();
       if (!input) return;
 
-      const [head, ...rest] = input.split(/\s+/);
+      const [head, ...args] = input.split(/\s+/);
       const command = head.replace(/^\//, "").toLowerCase();
-      const args = rest;
 
       switch (command) {
         case "help":
-        case "?":
+        case "?": {
           printAll(HELP);
           return;
+        }
 
         case "clear":
-        case "cls":
+        case "cls": {
           setLines([]);
           return;
+        }
 
-        default:
-          print(`unknown command: ${head}`, "err");
-          print("type /help to see what works", "dim");
+        case "add": {
+          const kind = args[0]?.toLowerCase();
+          const resolved: Kind | null =
+            kind === "coffee" ? "coffee" : kind === "food" || kind === "restaurant" ? "food" : null;
+
+          if (!resolved) {
+            print("  /add coffee   or   /add food", "err");
+            return;
+          }
+          setFlow({ kind: resolved, fields: FIELDS[resolved], index: 0, answers: {} });
           return;
+        }
+
+        case "view":
+        case "list": {
+          const arg = args[0]?.toLowerCase();
+          const kind: Kind | undefined =
+            arg === "coffee" ? "coffee" : arg === "food" || arg === "restaurant" ? "food" : undefined;
+
+          if (arg && !kind && arg !== "all") {
+            print(`  /view takes coffee, food, or nothing at all`, "err");
+            return;
+          }
+
+          const places = await fetchPlaces(kind);
+          printAll(renderList(places, kind ?? "everything"));
+          return;
+        }
+
+        case "remove":
+        case "rm": {
+          const id = args[0] ? fromCode(args[0]) : null;
+          if (!id) {
+            print("  /remove <id>, the little #number next to an entry", "err");
+            return;
+          }
+
+          const response = await fetch(`/api/places/${id}`, { method: "DELETE" });
+          const data = await response.json();
+          if (!response.ok) {
+            print(`  ${data.error ?? "could not remove that"}`, "err");
+            return;
+          }
+          print(`  ✓ removed ${data.removed.name.toLowerCase()}`, "dim");
+          return;
+        }
+
+        case "stats": {
+          const places = await fetchPlaces();
+          if (places.length === 0) {
+            print("  nothing logged yet", "dim");
+            return;
+          }
+
+          const coffee = places.filter((p) => p.kind === "coffee");
+          const food = places.filter((p) => p.kind === "food");
+          const cities = new Set(places.map((p) => p.city).filter(Boolean));
+          const best = [...places].sort((a, b) => b.rating - a.rating)[0];
+
+          printAll([
+            "",
+            `  ${places.length} places · ${cities.size} cities`,
+            `  coffee  ${coffee.length}${coffee.length ? ` · avg ${avg(coffee)}` : ""}`,
+            `  food    ${food.length}${food.length ? ` · avg ${avg(food)}` : ""}`,
+            `  best    ${best.name.toLowerCase()} · ${fmtRating(best.rating)}`,
+            "",
+          ]);
+          return;
+        }
+
+        default: {
+          print(`  unknown command: ${head}`, "err");
+          print("  type /help to see what works", "dim");
+        }
       }
-      // args stay referenced for the commands added on the next branches
-      void args;
     },
-    [print, printAll],
+    [fetchPlaces, print, printAll],
   );
 
   const submit = useCallback(async () => {
@@ -84,30 +249,46 @@ export default function Terminal() {
     const raw = value;
     setValue("");
 
-    print(`> ${raw}`, "user");
-    if (raw.trim()) {
+    const prefix = flow ? flow.fields[flow.index].question : ">";
+    print(`${prefix} ${raw}`, "user");
+
+    if (!flow && raw.trim()) {
       setHistory((prev) => [...prev, raw.trim()]);
     }
     setHistoryAt(null);
 
     setBusy(true);
     try {
-      await runCommand(raw);
+      if (flow) {
+        await advance(flow, raw);
+      } else {
+        await runCommand(raw);
+      }
     } catch (error) {
-      print(error instanceof Error ? error.message : "something broke", "err");
+      print(`  ${error instanceof Error ? error.message : "something broke"}`, "err");
     } finally {
       setBusy(false);
       inputRef.current?.focus();
     }
-  }, [busy, print, runCommand, value]);
+  }, [advance, busy, flow, print, runCommand, value]);
 
-  // up/down walks the command history, like a real shell
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Enter") {
       event.preventDefault();
       void submit();
       return;
     }
+
+    if (event.key === "Escape" && flow) {
+      event.preventDefault();
+      setFlow(null);
+      setValue("");
+      print("  cancelled", "dim");
+      return;
+    }
+
+    // history is for commands; inside a flow the arrows stay out of the way
+    if (flow) return;
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
     if (history.length === 0) return;
 
@@ -121,6 +302,8 @@ export default function Terminal() {
     setHistoryAt(next === history.length ? null : next);
     setValue(next === history.length ? "" : history[next]);
   };
+
+  const prompt = busy ? "…" : flow ? flow.fields[flow.index].question : ">";
 
   return (
     <main
@@ -140,25 +323,25 @@ export default function Terminal() {
             key={line.id}
             className={`whitespace-pre-wrap break-words ${TONE_CLASS[line.tone]}`}
           >
-            {line.text}
+            {/* a blank string collapses to zero height, which eats the spacing */}
+            {line.text || "\u00A0"}
           </p>
         ))}
         <div ref={bottomRef} />
       </div>
 
-      <div className="flex shrink-0 items-center gap-2 border-t border-neutral-200 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <span aria-hidden className="select-none text-neutral-400">
-          {busy ? "…" : ">"}
+      <div className="flex shrink-0 items-baseline gap-2 border-t border-neutral-200 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <span aria-hidden className="shrink-0 select-none text-neutral-400">
+          {prompt}
         </span>
         <input
           ref={inputRef}
           autoFocus
           value={value}
-          disabled={busy}
           onChange={(event) => setValue(event.target.value)}
           onKeyDown={onKeyDown}
-          className="w-full disabled:opacity-40"
-          aria-label="command"
+          className="w-full min-w-0"
+          aria-label={flow ? flow.fields[flow.index].question : "command"}
           enterKeyHint="go"
           autoCapitalize="off"
           autoCorrect="off"
@@ -170,9 +353,6 @@ export default function Terminal() {
   );
 }
 
-const HELP = [
-  "",
-  "  /help              this",
-  "  /clear             wipe the screen",
-  "",
-];
+function avg(places: Place[]): string {
+  return (places.reduce((sum, p) => sum + p.rating, 0) / places.length).toFixed(1);
+}

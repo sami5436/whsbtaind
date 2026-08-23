@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // white and nothing else, including in dev
+  devIndicators: false,
 };
 
 export default nextConfig;

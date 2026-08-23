@@ -23,6 +23,10 @@ export function toCode(id: number): string {
 }
 
 export function fromCode(code: string): number | null {
-  const id = parseInt(code.replace(/^#/, ""), 36);
+  const body = code.trim().replace(/^#/, "");
+  // parseInt happily ignores trailing junk, so "5oops" would delete #5
+  if (!/^[0-9a-z]+$/i.test(body)) return null;
+
+  const id = parseInt(body, 36);
   return Number.isInteger(id) && id > 0 ? id : null;
 }
