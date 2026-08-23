@@ -65,14 +65,19 @@ export default function MapPanel({
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-white">
-      <div className="flex shrink-0 items-baseline justify-between gap-3 border-b border-neutral-200 px-4 py-3 sm:px-6">
+    // docked above the input rather than covering the screen, so the terminal
+    // stays usable with the map open
+    <div
+      data-map
+      className="flex shrink-0 flex-col border-t border-neutral-200 pt-3"
+    >
+      <div className="flex items-baseline justify-between gap-3 pb-2">
         <span>
           map — {pinned.length} pinned
           {missing > 0 ? (
             <span className="text-neutral-400">
               {" "}
-              · {missing} without a pin, try /locate &lt;id&gt;
+              · {missing} unpinned, try /locate &lt;id&gt;
             </span>
           ) : null}
         </span>
@@ -85,11 +90,9 @@ export default function MapPanel({
         </button>
       </div>
 
-      <div className="min-h-0 flex-1">
+      <div className="h-[38vh] max-h-[360px] min-h-[200px] overflow-hidden border border-neutral-200">
         {pinned.length === 0 ? (
-          <p className="p-4 text-neutral-400 sm:p-6">
-            nothing has coordinates yet
-          </p>
+          <p className="p-4 text-neutral-400">nothing has coordinates yet</p>
         ) : (
           <MapContainer
             center={[32.95, -96.75]}
