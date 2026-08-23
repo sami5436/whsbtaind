@@ -1,10 +1,15 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { isUnlocked, LOCKED } from "@/lib/auth";
 
 export async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  if (!(await isUnlocked())) {
+    return NextResponse.json(LOCKED, { status: 401 });
+  }
+
   const { id } = await params;
   const numeric = Number(id);
   if (!Number.isInteger(numeric) || numeric < 1) {
