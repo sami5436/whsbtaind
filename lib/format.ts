@@ -25,12 +25,23 @@ export function parseDate(input: string): string | null {
 
 function check(y: number, m: number, d: number): string | null {
   if (m < 1 || m > 12 || d < 1 || d > 31) return null;
-  const date = new Date(Date.UTC(y, m - 1, d));
+
   // rejects things like feb 31, which Date would otherwise roll forward
-  if (date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return null;
-  return iso(date);
+  const probe = new Date(Date.UTC(y, m - 1, d));
+  if (
+    probe.getUTCFullYear() !== y ||
+    probe.getUTCMonth() !== m - 1 ||
+    probe.getUTCDate() !== d
+  ) {
+    return null;
+  }
+
+  // formatted from the numbers we were given, never from the Date, so a
+  // timezone behind UTC cannot shift the day backwards
+  return `${y}-${pad(m)}-${pad(d)}`;
 }
 
+/** Only for today/yesterday, which are local-clock ideas. */
 function iso(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
