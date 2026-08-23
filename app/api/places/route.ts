@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { parsePlace } from "@/lib/validate";
 import { isUnlocked, LOCKED } from "@/lib/auth";
+import { geocode } from "@/lib/geocode";
 import type { Place } from "@/lib/types";
 
 // the log is small and always wants to be current
@@ -43,10 +44,15 @@ export async function POST(request: Request) {
   }
 
   const p = parsed.value;
+  // a missed lookup just means no pin; it never blocks the entry
+  const pin = await geocode(p.name, p.city);
+
   const rows = await db()`
-    insert into places (kind, name, rating, city, got, note, vibe, cuisine, price, visited_on)
+    insert into places (kind, name, rating, city, got, note, vibe, cuisine, price,
+                        visited_on, lat, lon, geo_label)
     values (${p.kind}, ${p.name}, ${p.rating}, ${p.city}, ${p.got}, ${p.note},
-            ${p.vibe}, ${p.cuisine}, ${p.price}, ${p.visited_on})
+            ${p.vibe}, ${p.cuisine}, ${p.price}, ${p.visited_on},
+            ${pin?.lat ?? null}, ${pin?.lon ?? null}, ${pin?.label ?? null})
     returning id, kind, name, rating::float8 as rating, city, got, note,
               vibe, cuisine, price, visited_on::text as visited_on,
               lat, lon, geo_label`;

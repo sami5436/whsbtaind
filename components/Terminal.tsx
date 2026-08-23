@@ -1,10 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { FIELDS, type Field } from "@/lib/fields";
 import { renderList, renderPlace } from "@/lib/render";
 import { fromCode, toCode, type Kind, type Place } from "@/lib/types";
 import { fmtRating } from "@/lib/format";
+
+// leaflet touches window on import, so it must not be server-rendered
+const MapPanel = dynamic(() => import("./MapPanel"), { ssr: false });
 
 export type Tone = "user" | "out" | "dim" | "err";
 export type Line = { id: number; text: string; tone: Tone };
@@ -30,6 +34,8 @@ const HELP = [
   "  /view coffee       coffee only",
   "  /view food         food only",
   "  /remove <id>       delete an entry, e.g. /remove 3",
+  "  /map               every pin on one map",
+  "  /locate <id>       retry the pin for one entry",
   "  /stats             counts and averages",
   "  /login <pass>      unlock /add and /remove on this device",
   "  /logout            lock it back up",
@@ -57,6 +63,7 @@ export default function Terminal() {
   const [busy, setBusy] = useState(false);
   const [flow, setFlow] = useState<Flow | null>(null);
   const [unlocked, setUnlocked] = useState(false);
+  const [mapPlaces, setMapPlaces] = useState<Place[] | null>(null);
   const [history, setHistory] = useState<string[]>([]);
   const [historyAt, setHistoryAt] = useState<number | null>(null);
 
@@ -233,6 +240,39 @@ export default function Terminal() {
           return;
         }
 
+        case "map": {
+          const places = await fetchPlaces();
+          if (places.length === 0) {
+            print("  nothing to map yet", "dim");
+            return;
+          }
+          setMapPlaces(places);
+          return;
+        }
+
+        case "locate": {
+          if (!unlocked) {
+            print("  read-only. run /login <passphrase> first", "err");
+            return;
+          }
+
+          const id = args[0] ? fromCode(args[0]) : null;
+          if (!id) {
+            print("  /locate <id>", "err");
+            return;
+          }
+
+          const response = await fetch(`/api/places/${id}/geocode`, { method: "POST" });
+          const data = await response.json();
+          if (!response.ok) {
+            print(`  ${data.error ?? "could not locate that"}`, "err");
+            return;
+          }
+          print(`  ✓ pinned ${data.located.name.toLowerCase()}`, "dim");
+          print(`    ${data.located.label}`, "dim");
+          return;
+        }
+
         case "login": {
           const passphrase = input.slice(head.length).trim();
           if (!passphrase) {
@@ -333,6 +373,12 @@ export default function Terminal() {
       return;
     }
 
+    if (event.key === "Escape" && mapPlaces) {
+      event.preventDefault();
+      setMapPlaces(null);
+      return;
+    }
+
     if (event.key === "Escape" && flow) {
       event.preventDefault();
       setFlow(null);
@@ -388,6 +434,10 @@ export default function Terminal() {
         ))}
         <div ref={bottomRef} />
       </div>
+
+      {mapPlaces ? (
+        <MapPanel places={mapPlaces} onClose={() => setMapPlaces(null)} />
+      ) : null}
 
       <div className="flex shrink-0 items-baseline gap-2 border-t border-neutral-200 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <span aria-hidden className="shrink-0 select-none text-neutral-400">
