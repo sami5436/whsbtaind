@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { parsePlace } from "@/lib/validate";
+import { isUnlocked, LOCKED } from "@/lib/auth";
 import type { Place } from "@/lib/types";
 
 // the log is small and always wants to be current
@@ -25,6 +26,10 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (!(await isUnlocked())) {
+    return NextResponse.json(LOCKED, { status: 401 });
+  }
+
   let body: unknown;
   try {
     body = await request.json();

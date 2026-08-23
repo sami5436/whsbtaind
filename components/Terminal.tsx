@@ -31,6 +31,8 @@ const HELP = [
   "  /view food         food only",
   "  /remove <id>       delete an entry, e.g. /remove 3",
   "  /stats             counts and averages",
+  "  /login <pass>      unlock /add and /remove on this device",
+  "  /logout            lock it back up",
   "  /clear             wipe the screen",
   "  /help              this",
   "",
@@ -54,6 +56,7 @@ export default function Terminal() {
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [flow, setFlow] = useState<Flow | null>(null);
+  const [unlocked, setUnlocked] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
   const [historyAt, setHistoryAt] = useState<number | null>(null);
 
@@ -74,6 +77,14 @@ export default function Terminal() {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });
   }, [lines, busy]);
+
+  // the cookie is httpOnly, so only the server can say whether we are unlocked
+  useEffect(() => {
+    fetch("/api/auth")
+      .then((response) => response.json())
+      .then((data) => setUnlocked(Boolean(data.unlocked)))
+      .catch(() => setUnlocked(false));
+  }, []);
 
   const fetchPlaces = useCallback(async (kind?: Kind): Promise<Place[]> => {
     const query = kind ? `?kind=${kind}` : "";
@@ -166,6 +177,11 @@ export default function Terminal() {
         }
 
         case "add": {
+          if (!unlocked) {
+            print("  read-only. run /login <passphrase> first", "err");
+            return;
+          }
+
           const kind = args[0]?.toLowerCase();
           const resolved: Kind | null =
             kind === "coffee" ? "coffee" : kind === "food" || kind === "restaurant" ? "food" : null;
@@ -196,6 +212,11 @@ export default function Terminal() {
 
         case "remove":
         case "rm": {
+          if (!unlocked) {
+            print("  read-only. run /login <passphrase> first", "err");
+            return;
+          }
+
           const id = args[0] ? fromCode(args[0]) : null;
           if (!id) {
             print("  /remove <id>, the little #number next to an entry", "err");
@@ -209,6 +230,35 @@ export default function Terminal() {
             return;
           }
           print(`  ✓ removed ${data.removed.name.toLowerCase()}`, "dim");
+          return;
+        }
+
+        case "login": {
+          const passphrase = input.slice(head.length).trim();
+          if (!passphrase) {
+            print("  /login <passphrase>", "err");
+            return;
+          }
+
+          const response = await fetch("/api/auth", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ passphrase }),
+          });
+
+          if (!response.ok) {
+            print("  wrong passphrase", "err");
+            return;
+          }
+          setUnlocked(true);
+          print("  ✓ unlocked, and remembered on this device", "dim");
+          return;
+        }
+
+        case "logout": {
+          await fetch("/api/auth", { method: "DELETE" });
+          setUnlocked(false);
+          print("  ✓ locked", "dim");
           return;
         }
 
@@ -241,7 +291,7 @@ export default function Terminal() {
         }
       }
     },
-    [fetchPlaces, print, printAll],
+    [fetchPlaces, print, printAll, unlocked],
   );
 
   const submit = useCallback(async () => {
@@ -250,9 +300,13 @@ export default function Terminal() {
     setValue("");
 
     const prefix = flow ? flow.fields[flow.index].question : ">";
-    print(`${prefix} ${raw}`, "user");
+    // the transcript stays on screen, so the passphrase must not
+    const echo = /^\/?login\s+\S/i.test(raw.trim())
+      ? raw.trim().split(/\s+/)[0] + " ••••••"
+      : raw;
+    print(`${prefix} ${echo}`, "user");
 
-    if (!flow && raw.trim()) {
+    if (!flow && raw.trim() && !/^\/?login\s/i.test(raw.trim())) {
       setHistory((prev) => [...prev, raw.trim()]);
     }
     setHistoryAt(null);
@@ -311,7 +365,12 @@ export default function Terminal() {
       onClick={() => inputRef.current?.focus()}
     >
       <header className="shrink-0 pb-4">
-        <h1 className="text-base font-semibold tracking-[0.18em]">WHSBTAIND</h1>
+        <div className="flex items-baseline justify-between gap-3">
+          <h1 className="text-base font-semibold tracking-[0.18em]">WHSBTAIND</h1>
+          <span className="shrink-0 text-neutral-400">
+            {unlocked ? "unlocked" : "read-only"}
+          </span>
+        </div>
         <p className="text-neutral-400">
           where has sami been to already in north dallas
         </p>
