@@ -1,36 +1,72 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# WHSBTAIND
 
-## Getting Started
+**w**here **h**as **s**ami **b**een **t**o **a**lready **i**n **n**orth **d**allas
 
-First, run the development server:
+A terminal for logging coffee shops and restaurants. White, monospace, mobile-friendly, no logo.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+> /add coffee
+shop name? Ascension
+rating (1-10)? 8.5
+city? (enter to skip) Dallas
+what'd you get? (enter to skip) cortado
+vibe? (enter to skip) loud
+note? (enter to skip)
+when? (enter for today) yesterday
+
+  ✓ logged #1
+  #1  ascension · 8.5
+      dallas · cortado · loud · aug 22
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Commands
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| command | what it does |
+| --- | --- |
+| `/add coffee` | log a coffee shop, one question at a time |
+| `/add food` | log a restaurant (different questions: cuisine, price) |
+| `/view` | everything, newest first |
+| `/view coffee` / `/view food` | one kind only |
+| `/remove <id>` | delete an entry by its `#id` |
+| `/map` | every geocoded place on one map |
+| `/locate <id>` | retry the map pin for one entry |
+| `/stats` | counts, averages, best |
+| `/login <passphrase>` | unlock writing on this device |
+| `/logout` | lock it back up |
+| `/clear`, `/help` | the usual |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Inside `/add`: enter skips an optional question, `/cancel` or escape bails out.
+Outside it, up and down walk your command history.
 
-## Learn More
+## Access
 
-To learn more about Next.js, take a look at the following resources:
+Reading is public. `/add`, `/remove`, and `/locate` need the passphrase in
+`APP_PASSPHRASE`. `/login` sets an httpOnly cookie, so the passphrase is never
+readable from page scripts and never lands in `localStorage`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Stack
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Next.js 16 (App Router) · TypeScript · Tailwind v4 · Neon Postgres · Vercel.
+Map tiles and geocoding from OpenStreetMap — free, no API key.
 
-## Deploy on Vercel
+## Running it
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```bash
+npm install
+cp .env.example .env.local   # fill in DATABASE_URL and APP_PASSPHRASE
+npm run dev
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The schema lives in [`db/schema.sql`](db/schema.sql); run it once against a fresh
+Neon database.
+
+## Layout
+
+```
+app/api/places/          list, add, delete, geocode
+components/Terminal.tsx  the REPL: parsing, guided prompts, history
+components/MapPanel.tsx  leaflet overlay
+lib/fields.ts            the questions /add asks, per kind
+lib/validate.ts          server-side checks on untrusted bodies
+lib/geocode.ts           nominatim lookup, best effort
+```
