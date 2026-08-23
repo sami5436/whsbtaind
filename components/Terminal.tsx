@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import dynamic from "next/dynamic";
 import { FIELDS, type Field } from "@/lib/fields";
 import { renderList, renderPlace } from "@/lib/render";
@@ -20,31 +26,58 @@ const TONE_CLASS: Record<Tone, string> = {
   err: "text-neutral-900 underline decoration-neutral-300 underline-offset-4",
 };
 
-const BANNER = [
-  "WHSBTAIND v1",
-  "where has sami been to already in north dallas",
-  "type /help",
-];
+const BANNER = ["type /help to start"];
 
 const HELP = [
   "",
-  "  /add coffee        log a coffee shop, one question at a time",
-  "  /add food          log a restaurant",
-  "  /view              everything, newest first",
-  "  /view coffee       coffee only",
-  "  /view food         food only",
-  "  /remove <id>       delete an entry, e.g. /remove 3",
-  "  /map               every pin on one map",
-  "  /locate <id>       retry the pin for one entry",
-  "  /stats             counts and averages",
-  "  /login <pass>      unlock /add and /remove on this device",
-  "  /logout            lock it back up",
-  "  /clear             wipe the screen",
-  "  /help              this",
+  "  /add coffee   log a coffee shop",
+  "  /add food     log a restaurant",
+  "  /view         the whole log",
+  "  /view coffee  coffee only",
+  "  /view food    food only",
+  "  /remove <id>  delete an entry",
+  "  /map          pins on a map",
+  "  /locate <id>  retry a pin",
+  "  /stats        counts + averages",
+  "  /login <pass> unlock writing",
+  "  /logout       lock it back up",
+  "  /clear        wipe the screen",
+  "  /help         this",
   "",
-  "  during /add: enter skips an optional question, /cancel bails",
+  "  in /add: enter skips a question",
+  "  /cancel or escape backs out",
   "",
 ];
+
+/** The height of the part of the screen you can actually see right now. */
+function subscribeViewport(onChange: () => void) {
+  const viewport = window.visualViewport;
+  if (!viewport) {
+    window.addEventListener("resize", onChange);
+    return () => window.removeEventListener("resize", onChange);
+  }
+
+  viewport.addEventListener("resize", onChange);
+  viewport.addEventListener("scroll", onChange);
+  return () => {
+    viewport.removeEventListener("resize", onChange);
+    viewport.removeEventListener("scroll", onChange);
+  };
+}
+
+function readViewportHeight() {
+  return window.visualViewport?.height ?? window.innerHeight;
+}
+
+function subscribeCoarse(onChange: () => void) {
+  const query = window.matchMedia("(pointer: coarse)");
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+function readCoarse() {
+  return window.matchMedia("(pointer: coarse)").matches;
+}
 
 type Flow = {
   kind: Kind;
@@ -68,7 +101,16 @@ export default function Terminal() {
   const [historyAt, setHistoryAt] = useState<number | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // 0 during ssr, real numbers once mounted
+  const viewportHeight = useSyncExternalStore(
+    subscribeViewport,
+    readViewportHeight,
+    () => 0,
+  );
+  const coarse = useSyncExternalStore(subscribeCoarse, readCoarse, () => false);
+  const short = viewportHeight > 0 && viewportHeight < 480;
 
   const print = useCallback((text: string, tone: Tone = "out") => {
     setLines((prev) => [...prev, { id: nextId++, text, tone }]);
@@ -81,9 +123,37 @@ export default function Terminal() {
     ]);
   }, []);
 
+  const stickToBottom = useCallback(() => {
+    const scroller = scrollRef.current;
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  }, []);
+
+  useEffect(stickToBottom, [lines, busy, mapPlaces, stickToBottom]);
+
+  /*
+   * The keyboard shrinks the visual viewport but leaves the layout viewport
+   * alone, so a percentage-height app hides its own input behind the keyboard.
+   * Pinning the shell to the visible height is what fixes that.
+   */
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: "end" });
-  }, [lines, busy, mapPlaces]);
+    if (viewportHeight === 0) return;
+
+    document.documentElement.style.setProperty(
+      "--app-height",
+      `${viewportHeight}px`,
+    );
+    // the browser may have scrolled the page to reveal the focused input; the
+    // shell is fixed and already sized to fit, so undo it — unless the reader
+    // has pinch-zoomed, where resetting would fight them panning around
+    if ((window.visualViewport?.scale ?? 1) <= 1) window.scrollTo(0, 0);
+    stickToBottom();
+  }, [stickToBottom, viewportHeight]);
+
+  // click-anywhere-to-type is right with a mouse and wrong with a thumb, where
+  // it would mean every scroll of the transcript throws the keyboard open
+  useEffect(() => {
+    if (!coarse) inputRef.current?.focus();
+  }, [coarse]);
 
   // the cookie is httpOnly, so only the server can say whether we are unlocked
   useEffect(() => {
@@ -403,57 +473,70 @@ export default function Terminal() {
     setValue(next === history.length ? "" : history[next]);
   };
 
-  const prompt = busy ? "…" : flow ? flow.fields[flow.index].question : ">";
+  const field = flow ? flow.fields[flow.index] : null;
+  const prompt = busy ? "…" : (field?.question ?? ">");
+  // no reason to make anyone hunt for digits on a phone keyboard
+  const inputMode = field?.key === "rating" ? "decimal" : "text";
 
   return (
     <main
-      className="flex h-full flex-col px-4 pt-5 sm:px-6"
+      className="shell"
       onClick={(event) => {
+        if (coarse) return;
         if ((event.target as HTMLElement).closest("[data-map]")) return;
         inputRef.current?.focus();
       }}
     >
-      <header className="shrink-0 pb-4">
+      <header className={`shrink-0 ${short ? "pb-2" : "pb-4"}`}>
         <div className="flex items-baseline justify-between gap-3">
           <h1 className="text-base font-semibold tracking-[0.18em]">WHSBTAIND</h1>
           <span className="shrink-0 text-neutral-400">
             {unlocked ? "unlocked" : "read-only"}
           </span>
         </div>
-        <p className="text-neutral-400">
-          where has sami been to already in north dallas
-        </p>
+        {/* 12px keeps the whole joke on one line at phone widths */}
+        {short ? null : (
+          <p className="text-[12px] text-neutral-400 sm:text-[14px]">
+            where has sami been to already in north dallas
+          </p>
+        )}
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div
+        ref={scrollRef}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      >
         {lines.map((line) => (
           <p
             key={line.id}
+            style={{ paddingLeft: "4ch", textIndent: "-4ch" }}
             className={`whitespace-pre-wrap break-words ${TONE_CLASS[line.tone]}`}
           >
             {/* a blank string collapses to zero height, which eats the spacing */}
             {line.text || "\u00A0"}
           </p>
         ))}
-        <div ref={bottomRef} />
       </div>
 
       {mapPlaces ? (
         <MapPanel places={mapPlaces} onClose={() => setMapPlaces(null)} />
       ) : null}
 
-      <div className="flex shrink-0 items-baseline gap-2 border-t border-neutral-200 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div
+        onClick={() => inputRef.current?.focus()}
+        className="flex shrink-0 items-baseline gap-2 border-t border-neutral-200 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+      >
         <span aria-hidden className="shrink-0 select-none text-neutral-400">
           {prompt}
         </span>
         <input
           ref={inputRef}
-          autoFocus
           value={value}
           onChange={(event) => setValue(event.target.value)}
           onKeyDown={onKeyDown}
           className="w-full min-w-0"
-          aria-label={flow ? flow.fields[flow.index].question : "command"}
+          aria-label={field?.question ?? "command"}
+          inputMode={inputMode}
           enterKeyHint="go"
           autoCapitalize="off"
           autoCorrect="off"
